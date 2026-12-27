@@ -67,14 +67,24 @@ def initialize(device_name='thrustmaster_tx'):
 			# be another issue going on here.
 			pass
 
-		# Wait for device to switch
+		# Wait for device to switch (with bounded timeout to avoid hanging)
+		deadline = time.monotonic() + 10.0
 		connected = False
 		while not connected:
 			handle = _context.openByVendorIDAndProductID(
 				device.idVendor, device.idProduct[m['step']],
 			)
 			if handle is not None:
+				handle.close()
 				connected = True
+			elif time.monotonic() >= deadline:
+				raise TimeoutError(
+					'Timed out waiting for {:0=4x}:{:0=4x} ({} Step {})'.format(
+						device.idVendor, device.idProduct[m['step']], device.name, m['step']
+					)
+				)
+			else:
+				time.sleep(0.05)
 
 	# Load configuration to remove deadzones
 	if device.jscal is not None:
