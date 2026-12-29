@@ -41,8 +41,21 @@ def initialize(device_name='thrustmaster_tx'):
 		print('Device name "' + device_name + '" is invalid.')
 		raise
 
-	# Send all control packets for initialization
+	# Detect if the wheel is already in an intermediate or final USB mode
+	# (e.g., 044f:b65d after a warm reboot from Windows, or already initialized)
+	start_step = 1
+	if _device_present(device.idVendor, device.idProduct[-1]):
+		start_step = len(device.idProduct)
+	else:
+		for idx in range(len(device.idProduct) - 2, -1, -1):
+			if _device_present(device.idVendor, device.idProduct[idx]):
+				start_step = idx + 1
+				break
+
+	# Send remaining control packets for initialization
 	for m in device.control:
+		if m['step'] < start_step:
+			continue
 		try:
 			_control_init(
 				device.idVendor, device.idProduct[m['step'] - 1],
@@ -108,23 +121,29 @@ def _jscal(configuration, device_file):
 	except CalledProcessError as err:
 		print('jscal non-zero exit code {}, device may not be calibrated'.format(str(err)[-1]))
 
+def _device_present(idVendor, idProduct):
+	return _context.getByVendorIDAndProductID(idVendor, idProduct) is not None
+
 def _control_init(idVendor, idProduct, request_type, request, value, index, data):
 	handle = _context.openByVendorIDAndProductID(
 		idVendor, idProduct,
 	)
 	if handle is None:
 		raise usb1.USBErrorNotFound('Device not found or wrong permissions')
-	handle.setAutoDetachKernelDriver(True)
-	handle.claimInterface(0)
+	try:
+		handle.setAutoDetachKernelDriver(True)
+		handle.claimInterface(0)
 
-	# Send control packet that will switch modes
-	handle.controlWrite(
-		request_type,
-		request,
-		value,
-		index,
-		data,
-	)
+		# Send control packet that will switch modes
+		handle.controlWrite(
+			request_type,
+			request,
+			value,
+			index,
+			data,
+		)
+	finally:
+		handle.close()
 
 if __name__ == '__main__':
 	parser = argparse.ArgumentParser(description=__doc__)
